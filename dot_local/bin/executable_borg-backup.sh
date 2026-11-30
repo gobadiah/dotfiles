@@ -24,8 +24,12 @@ if [ -n "$EXISTING" ]; then
   notify "Borg Backup" "Cleaned up stuck previous run before starting"
 fi
 
-# 2. NAS reachability check
-if ! ssh -o ConnectTimeout=10 -o BatchMode=yes synology 'exit 0' 2>/dev/null; then
+# 2. NAS reachability check — a plain TCP probe of the NAS sshd over Tailscale.
+# It used to be `ssh synology 'exit 0'`, which went through the 1Password SSH agent and
+# so also failed (logged as "unreachable") whenever 1Password was locked. Borg itself
+# now authenticates with the restricted borg-only key (Host synology-borg), which
+# cannot run `exit 0`, so the probe is network-only. "unreachable" now means network.
+if ! /usr/bin/nc -z -G 10 synology.tail833f84.ts.net 244 2>/dev/null; then
   echo "$(date): NAS unreachable, skipping"
 
   # Track consecutive failures

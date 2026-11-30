@@ -8,5 +8,19 @@ Host synology
     WarnWeakCrypto no
     IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 
+Host synology-borg
+    # Dedicated borg-only key (2026-11-30). The NAS authorized_keys line forces
+    # `borg serve --restrict-to-repository /volume1/borg-backups/macbook` and
+    # from="<Mac tailnet IP>", so this key can do nothing else. It bypasses the
+    # 1Password agent on purpose: hourly launchd backups failed ("NAS unreachable")
+    # whenever 1Password was locked. Must stay ABOVE `Host *` (first match wins).
+    hostname synology.tail833f84.ts.net
+    port 244
+    User michael
+    IdentityFile ~/.ssh/borg_nas
+    IdentitiesOnly yes
+    IdentityAgent none
+    WarnWeakCrypto no
+
 Host *
   IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"

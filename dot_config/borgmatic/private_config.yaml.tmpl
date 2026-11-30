@@ -64,7 +64,8 @@ source_directories:
 # ReadWritePaths list.
 repositories:
   # The local path or Borg URL of the repository.
-  - path: ssh://synology/volume1/borg-backups/macbook/
+  # synology-borg = restricted borg-only key, no 1Password (see ~/.ssh/config)
+  - path: ssh://synology-borg/volume1/borg-backups/macbook/
 
     # An optional label for the repository, used in logging
     # and to make selecting the repository easier on the

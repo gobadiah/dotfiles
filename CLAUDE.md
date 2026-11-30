@@ -82,6 +82,22 @@ bash ~/.local/share/chezmoi/bootstrap/run_once_07-ruby.sh
 bash ~/.local/share/chezmoi/bootstrap/run_once_08-iterm.sh   # run before launching iTerm2
 ```
 
+## Borg SSH key (not in the repo)
+
+borgmatic reaches the NAS as `ssh://synology-borg/...`, using `~/.ssh/borg_nas`, a
+passphrase-less ed25519 key that skips the 1Password agent, so the hourly launchd backup
+works while 1Password is locked. The private key is deliberately **not** managed by chezmoi.
+On a new Mac, run `ssh-keygen -t ed25519 -N '' -C borg-macbook -f ~/.ssh/borg_nas`, then
+replace the `borg-macbook` line in the NAS `~michael/.ssh/authorized_keys`:
+
+    command="/usr/local/bin/borg serve --restrict-to-repository /volume1/borg-backups/macbook",restrict,from="127.0.0.1" ssh-ed25519 AAAA… borg-macbook
+
+`from="127.0.0.1"` is not a mistake. The NAS runs Tailscale in userspace mode, so every
+tailnet connection reaches sshd from loopback, and the Mac's tailnet IP never shows up. So
+it means "only via Tailscale (or from the NAS itself)". The first borg run after a repo URL
+change prompts about the relocated repository. Answer it once with
+`BORG_RELOCATED_REPO_ACCESS_IS_OK=yes borgmatic list`, or launchd runs hang on the prompt.
+
 ## Shell Configuration
 
 `.zshrc` uses Powerlevel10k theme with Oh My Zsh. Active plugins: git, zsh-autosuggestions, kubectl, zsh-syntax-highlighting, zsh-completions, autojump, history-search-multi-word, uv.
