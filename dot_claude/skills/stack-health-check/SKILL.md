@@ -547,6 +547,13 @@ from the IMDb import lists / RSS path, which is the knowingly-unplugged second l
 `ptp-ratio-search-rss-leak`). That is tolerated while the PTP ratio stays above 2.0. Note it in
 the report only if §4 shows the ratio falling.
 
+> **HTTP 403 `Forbidden` on `/api/release*` or `/api/irc` while `/api/filters` works** = the
+> API key's scopes, not an outage. autobrr v1.91.0 (PR #2740) added per-key permissions, and the
+> upgrade migration granted existing keys only `filters:write` + `lists:invoke`. Fix in the web
+> UI: Settings → API → edit the key, add `releases:read` and `irc:read` (try `invoke` if `read`
+> still 403s). Keys cannot edit themselves via the API. `ptp_ratio.py` only uses
+> `/api/filters`, so it keeps working either way. First hit 2026-12-04 (v1.92.0 via watchtower).
+
 > autobrr is reachable from the NAS **only** at `http://localhost:7474`. The public
 > `https://autobrr.gobadiah.com` fails from the NAS itself (no NAT hairpin) but works from the
 > laptop.
@@ -1457,7 +1464,7 @@ Rules for the report:
   named existing skill (`/tubesync-prioritize`, `/ptp-dead-torrents`) when its trigger condition
   is clearly met.
 
-## 15. Baseline (recorded 2026-11-05)
+## 15. Baseline (recorded 2026-12-04)
 
 Compare against this; if the stack has legitimately moved on, update these numbers. The first
 baseline (2026-08-06) is kept below the table where a trend needs its "before" value.
@@ -1466,37 +1473,37 @@ baseline (2026-08-06) is kept below the table where a trend needs its "before" v
 |---|---|
 | Containers running | 32 (+ transient `claude-cli` one-shots, which sit on the `db` log driver) |
 | Restart counts / exited | 0 / none. Log drivers: all compose services `json-file` · autoheal 0 restarts |
-| `/volume1` · `/volume2` | **63 % of 37T** (62 % on 10-05, 61 % on 09-22; was 90 % of 27T before the Sep 2026 disk swap) · 8 % of 1.8T |
+| `/volume1` · `/volume2` | **63 % of 37T** (flat since 11-05; 62 % on 10-05, 61 % on 09-22; was 90 % of 27T before the Sep 2026 disk swap) · 8 % of 1.8T |
 | RAID | md2 `[6/6] [UUUUUU]` · md4 `[3/3] [UUU]` |
-| Mem · swap · load | 6.0/31 Gi · 1.4/20 Gi · CPU 0.53 |
+| Mem · swap · load | 6.0/31 Gi · 0.6/20 Gi · CPU 1.72 (04:15, inside the scrub window; IO 5.4) |
 | VPN exit | NL, AS49453 Global Layer, 213.152.162.27 (the IP rotates; the ASN is the check) |
-| Deluge | 1466 torrents, all Seeding, 0 Error, 2 tracker-Error, incoming=1, tun0/tun0, port 55364 |
-| PTP | ratio **2.1039** (2.2150 on 10-05, falling ~0.005/day by design — list backfill), up 3146.75 / down 1495.65 GiB, **BP 26.0 M at 211.7k/day**, leak covered. ~3 weeks to 2.0; the purchase step then takes over |
+| Deluge | 1450 torrents, 1449 Seeding + 1 Downloading, 0 Error, 2 tracker-Error, incoming=1, tun0/tun0, port 55364 |
+| PTP | ratio **2.0645** (2.1039 on 11-05, ~0.0013/day), up 3251.40 / down 1574.91 GiB, **BP 32.7 M at 221k/day**, leak covered. List backfill **exhausted** (0 never-searched pending, 2 retries) — expect the ratio decline to slow |
 | autobrr filters | 1 **absent** (retired) · 2 disabled · 3 disabled |
-| autobrr lifetime | total 3774 · push_approved 3524 · push_error 282 (all June 2026, unchanged) · filter_rejected 0 |
-| autobrr IRC | PTP connected+healthy, #ptp-announce monitored, 1955 announces / 4000 log lines |
-| *arr health | all four `[]`. Trakt lists 17/18 `expires` 11-09, test HTTP 200 |
-| Radarr history · queue | 12110 lifetime, imports most days · 0 queued · 5721 movies, 3799 hasFile |
-| Sonarr history · queue | 4741 lifetime, last import 2026-11-01 (VIVANT) · 0 queued · 206 missing-monitored, none aired in 2026 |
-| Prowlarr backed-off indexers | 0. Busiest: PTP-Freeleech 283 q, Nyaa 224, TPB 219, Torrent9 170 (2 fail, 777 ms) — PTP/Nyaa/TPB 0 fail, < 0.2 s; MyAnonamouse 2.6 s avg |
-| Jellyfin | **12.4.0**. `/Items/Counts`: **Movies 3799** (= Radarr hasFile) · Episodes 4105 · Series 160 |
-| Jellyfin errors (3 d) | 22 `ItemAdded` NullReference · 37 metadata saver · 23 SubtitleResolver · 0 watcher. New: ~300 `Invalid token` on `/socket` (one FR IP 37.67.107.247, Chrome + jellyfin-desktop holding a revoked token) · ~280 OMDb JSON errors, all Rick and Morty S06 |
+| autobrr lifetime | **not readable on 12-04** — API key 403 after v1.91+ scoped keys (see §5). Last known: total 3774 · push_error 282 (all June 2026) |
+| autobrr IRC | API 403; container log shows PTP connected, #ptp-announce monitored. Last API-verified: 1955 announces / 4000 log lines (11-05) |
+| *arr health | radarr/lidarr `[]`; sonarr/prowlarr: EZTV backed off (transient, first failure 12-04 01:03Z). Trakt lists 17/18 `expires` 12-07, test HTTP 204 (success, no body) |
+| Radarr history · queue | 12154 lifetime, imports most days · 2 queued (1 downloading; *The Odyssey 2026 EXTRAS* importBlocked `Sample` since 11-21) · 5731 movies, 3816 hasFile |
+| Sonarr history · queue | 4801 lifetime, last import 2026-12-03 (Twin Peaks S03E16) · 0 queued |
+| Prowlarr backed-off indexers | 1 (EZTV, transient). Busiest: PTP-Freeleech 71 q, Nyaa 51, Torrent9 50 (1.1 s, 12 rss fails), TPB 47 — PTP/Nyaa/TPB 0 fail, < 0.25 s; MyAnonamouse 2.6 s avg |
+| Jellyfin | **12.4.0**. `/Items/Counts`: **Movies 3816** (= Radarr hasFile) · Episodes 4117 · Series 160 |
+| Jellyfin errors (3 d) | 0 watcher · ~260 OMDb episode-metadata · ~96 `Invalid token` · 24 SubtitleResolver · 19 metadata saver · NFO image-location noise |
 | JS Injector | 6 entries enabled: the 4 in §8 + `JE tweaks` + `Home watchdog (temp)` (diagnostic, memory `jellyfin-enhanced-plugin`) |
-| tracearr weekly `pct_tc` | 0 (10-05) → 2.9 → **16.4 → 28.1 → 16.0** (10-19 → 11-02): all Michael remote from Japan, H.264 8-bit ~9.3 Mbit/s + EAC3 5.1 capped to 720p/480p (bitrate cap, not codec); Chromecast 7/7 transcoded. Last transcode 11-04 14:20 |
-| tracearr 30 d | one 3-day zero run 10-15 → 10-17 (real absence: Jellyfin ActivityLog also 0), 1–40 plays/day, 1–3 users · chunks 15 · 0 backfill rows |
-| tracearr audit | genuine losses **0 since 09-08**. FrancoisW zombie recurred 10-20 → 10-22 (18 rows, *The Dinosaurs – Rise*, Chrome) |
-| tubesync | 17 sources, 0 `ready`, 0 `needs_meta`, 2–8 downloads/day (zero 10-27 → 10-29, the limited-pool fork wedge fixed 11-01) · guard queues all 0, auth ok, **cookie-less (0 cookies)** · `theinfographicsshow` paused on purpose |
-| tubesync memory | 1.47 GiB / 4 GiB (37 %), CPU 0.4 % · 0 kernel OOM kills |
-| `state/hat/` | 69 MB, single `syslog.db`, no archives · override md5 `197590b2…` = repo · upstream run md5 `0a88c894…` (unchanged since 10-05) |
-| Laptop borg | ✅ `caffeinate` row `allowed`; hourly, last 2026-11-05 11:00 JST exit 0; NAS index 03:01 CET |
-| chezmoi | status clean; last commit 2026-10-30 |
+| tracearr weekly `pct_tc` | **REGRESSED**: 7.5 (11-02) → **70.2 → 50.6 → 58.3 → 68.8** (11-09 → 11-30). Michael/Jellium Desktop 80/135 (1080p/720p/480p), FrancoisW/Jellyfin Web 40 × *Dune* 720p, Michael/Streamyfin 17/26 at 480p. Last transcode 12-03 16:30. Cause not yet diagnosed |
+| tracearr 30 d | no ≥3-day zero run; 0–27 plays/day, 1–3 users · chunks 15 · 0 backfill rows |
+| tracearr audit | genuine losses: 2 since 11-01 (11-07 pkurzin, 11-12 Slow Horses on Chrome — both absent from tracearr) |
+| tubesync | 17 sources, 0 `ready`, 0 `needs_meta`, 2–8 downloads/day, no zero days · guard queues all 0, auth ok, **cookie-less (0 cookies)** · `theinfographicsshow` paused on purpose. New since the 11-27 image: ~6/day `Metadata.NotUpdated` → `failure budget exhausted` in upstream `save_db_batch` (logger name says `ts_overrides`, but the code is upstream) — benign so far |
+| tubesync memory | 1.43 GiB / 4 GiB (36 %), CPU 0.5 % · 0 kernel OOM kills |
+| `state/hat/` | 62 MB, single `syslog.db`, no archives · override md5 `197590b2…` = repo · upstream run md5 `0a88c894…` (unchanged since 10-05) |
+| Laptop borg | ✅ `caffeinate` row `allowed`; hourly, last 2026-12-04 12:00 JST exit 0; NAS index 04:01 CET |
+| chezmoi | status clean; last commit 2026-11-30 |
 | Compose staleness | 23 recreates pending in `--dry-run` (watchtower re-stales — expected) |
-| Bazarr | 8/8 Good; wanted **682 movies** (1048 on 10-05) / 1972 episodes · `hi_extension=sdh` |
-| AI subtitles | done 1523 (+502 in 30 d), failures 23 (17 × `sent 150 blocks, missing`), 8-provider snapshot |
-| Database dumps | `dump-20261105.sql.gz` 171 MB, 32 retained + 6 SQLite dumps |
-| Scheduled-job errors (30 d) | all 0 except `subtitle_translate` 80 (42 on 10-05; worst 4/day, a trickle) |
-| Job logs enumerated | 34 basenames (excl. rotated `icloudpd-sync-*`): 5 `RETIRED`, 4 `one-off` (new since 10-05: `nginx-jellyfin-access`, `tailscale_upgrade`) |
-| DSM tasks | 29 total (the disabled `Personal videos` and `Docker` tasks are gone); disabled: `PTP Archiver`, `Share [docker] Snapshot` |
+| Bazarr | 8/8 Good; wanted **329 movies** (682 on 11-05) / 1980 episodes · `hi_extension=sdh` |
+| AI subtitles | done 1907 (+401 in 30 d), failures 32 (mostly `sent N blocks, missing`); runs now stop at the Claude session usage limit and resume next day |
+| Database dumps | `dump-20261204.sql.gz` 174 MB, 31 retained + 6 SQLite dumps |
+| Scheduled-job errors (30 d) | all 0 except `subtitle_translate` 116 (worst 14 on 11-24) and `deluge_cleanup` 2 (11-08) |
+| Job logs enumerated | 34 basenames (excl. rotated `icloudpd-sync-*`): 5 `RETIRED`, 4 `one-off`. `nginx-jellyfin-access` and `tailscale_upgrade` are live recurring logs (both moved within 24 h), not one-offs |
+| DSM tasks | 29 total; disabled: `PTP Archiver`, `Share [docker] Snapshot` |
 | Scripts deployed | 31 in `/volume2/docker-ssd/scripts/` · `ts_overrides.py` md5 = repo |
 | Script drift | 1 `DRIFT`, expected (`subtitle_credit_sweep.py` header) · 0 `NAS-ONLY` |
 | Script orphans | 6, **all expected** (see §11.3) · Jellyfin scan tasks restored (`backup: none`) |
