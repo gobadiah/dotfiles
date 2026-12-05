@@ -708,37 +708,63 @@ acquisition side — check the `jellyfin-nfo-refresh` job in §11 and Jellyfin's
 
 ## 8. Jellyfin — playback, transcoding, library errors
 
-**Any transcoding is a finding**, because this NAS cannot hardware-transcode and software
-transcoding starves it enough to stall playback mid-episode.
+**Transcoding is expected and is NOT a finding on its own.** Decided 2026-12-05: remote viewers on
+a bad connection (Michael from Japan, family in France) have to transcode, and nothing can be done
+about it, so a high `pct_tc` is not a fault and must not be reported as one. This NAS cannot
+hardware-transcode, so software transcoding can still stall playback (memory
+`jellyfin-transcode-cpu-starvation`) — but that is the price of remote viewing, not something to
+fix.
+
+`is_local` cannot separate "expected remote" from "unexpected LAN" transcodes: Michael's plays from
+Japan come in over Tailscale and are tagged `Local Network` (93 of 136 transcodes on 2026-12-04),
+so do not build a check on it.
 
 > Until Jellyfin 12 the best evidence was the `FFmpeg.Transcode-*` session logs in
-> `jellyfin/config/log/`. **Jellyfin 12 no longer leaves them there** — on 2026-09-22 the
-> directory held zero `FFmpeg.*` files and only the last 3 days of `log_*.log` — so a
-> `find … FFmpeg.Transcode-*` count of 0 proves nothing. tracearr is now the only source:
+> `jellyfin/config/log/`. **Jellyfin 12 no longer leaves them there**, so tracearr is the only source.
+
+**The check: per-user transcode share, last 30 d vs the 30 d before.**
 
 ```bash
 /usr/bin/ssh synology 'sudo /usr/local/bin/docker exec -i tracearr-db psql -U tracearr -d tracearr' <<'SQL'
-select date_trunc('week', started_at)::date AS week,
-       count(*) AS plays,
-       count(*) filter (where is_transcode)               AS transcode,
-       count(*) filter (where video_decision = 'transcode') AS video_tc,
-       round(100.0 * count(*) filter (where is_transcode) / greatest(count(*),1), 1) AS pct_tc
-from sessions
-where started_at > now() - interval '90 days'
-group by 1 order by 1;
+with w as (
+  select su.username AS u,
+         case when s.started_at > now() - interval '30 days' then 'cur' else 'prev' end AS win,
+         s.is_transcode
+  from sessions s left join server_users su on su.id = s.server_user_id
+  where s.started_at > now() - interval '60 days'
+)
+select u,
+       count(*) filter (where win='prev')                                         AS prev_plays,
+       round(100.0 * count(*) filter (where win='prev' and is_transcode)
+             / nullif(count(*) filter (where win='prev'),0))                      AS prev_pct,
+       count(*) filter (where win='cur')                                          AS cur_plays,
+       round(100.0 * count(*) filter (where win='cur' and is_transcode)
+             / nullif(count(*) filter (where win='cur'),0))                       AS cur_pct,
+       case when count(*) filter (where win='cur') >= 10
+             and count(*) filter (where win='prev') >= 10
+             and 100.0 * count(*) filter (where win='cur' and is_transcode) / count(*) filter (where win='cur')
+               - coalesce(100.0 * count(*) filter (where win='prev' and is_transcode)
+                          / nullif(count(*) filter (where win='prev'),0), 0) >= 25
+            then 'RISE' else '' end                                               AS flag
+from w group by 1 order by cur_plays desc;
 SQL
 ```
 
-**PASS**: `pct_tc` at or near 0. The fix landed **2026-07-21** — before that date the history
-shows 40–60 % transcoding, and that older data is *not* a regression, it is the "before" half of
-a known fix. Only weeks after 2026-07-21 are in scope.
+`RISE` = a user with ≥ 10 plays in **both** windows whose share went up by ≥ 25 points. New users
+(no previous window) never flag.
 
-It has regressed once already: **2026-08-14 → 09-11, 4–22 % weekly**, every transcode (37/37)
-from `Jellyfin Desktop` on Michaels MacBook Pro, then 0 % from 09-12 on. Report the first and
-last transcode dates (`max(started_at) filter (where is_transcode)`) so a closed episode is not
-re-reported as live.
+- **0 or 1 user flagged → ✅.** One user's rise is that user's connection. Report the per-user
+  numbers in the "Key numbers" column and move on — do not put it under "Needs attention" or the
+  watch list.
+- **≥ 2 users flagged → ⚠️, investigate.** Unrelated users degrading together points at something
+  shared: a Jellyfin update changing direct-play decisions, a server-side bitrate limit
+  (`RemoteClientBitrateLimit` should be 0), the home uplink, or a codec newly arriving in bulk
+  (e.g. a Radarr profile change pulling HEVC 10-bit / HDR). Use the diagnosis below.
 
-**If transcoding has returned**, the cause is almost never the server. It has been one of two
+Baseline 2026-12-04: Michael 13 % → 49 % (215 plays, the only `RISE`), FrancoisW 80 % (55 plays,
+new), pouloupoupoupe 73 % (15, new), SalonVero 4 → 29 % (14), Polux 0 %.
+
+**When ≥ 2 users flag**, start from the client side anyway — it has always been the client so far. It has been one of two
 client-side things; the server's `RemoteClientBitrateLimit` is already 0:
 
 - a **client bitrate cap** forcing a needless transcode (Aug 14 → Sep 11 regression), or
@@ -765,7 +791,7 @@ SQL
 ```
 Full background: memory `jellyfin-transcode-cpu-starvation`.
 
-Buffering complaints with `pct_tc` at 0 are **not** a server fault — that is CPL powerline link
+Buffering complaints on direct-played sessions are **not** a server fault — that is CPL powerline link
 saturation. Memories `jellyfin-buffering-cpl-saturation`, `lan-latency-wifi-scan-vs-cpl`.
 
 Jellyfin's own error log — **only ~3 days are retained under Jellyfin 12**, so say "last 3 days"
@@ -1480,16 +1506,16 @@ baseline (2026-08-06) is kept below the table where a trend needs its "before" v
 | Deluge | 1450 torrents, 1449 Seeding + 1 Downloading, 0 Error, 2 tracker-Error, incoming=1, tun0/tun0, port 55364 |
 | PTP | ratio **2.0645** (2.1039 on 11-05, ~0.0013/day), up 3251.40 / down 1574.91 GiB, **BP 32.7 M at 221k/day**, leak covered. List backfill **exhausted** (0 never-searched pending, 2 retries) — expect the ratio decline to slow |
 | autobrr filters | 1 **absent** (retired) · 2 disabled · 3 disabled |
-| autobrr lifetime | **not readable on 12-04** — API key 403 after v1.91+ scoped keys (see §5). Last known: total 3774 · push_error 282 (all June 2026) |
-| autobrr IRC | API 403; container log shows PTP connected, #ptp-announce monitored. Last API-verified: 1955 announces / 4000 log lines (11-05) |
+| autobrr lifetime | total 3774 · push_approved 3524 · push_error 282 (all June 2026, unchanged) · filter_rejected 0 |
+| autobrr IRC | PTP connected+healthy, #ptp-announce monitored. API key needs `releases:read` + `irc:read` (granted 2026-12-05, see §5) |
 | *arr health | radarr/lidarr `[]`; sonarr/prowlarr: EZTV backed off (transient, first failure 12-04 01:03Z). Trakt lists 17/18 `expires` 12-07, test HTTP 204 (success, no body) |
-| Radarr history · queue | 12154 lifetime, imports most days · 2 queued (1 downloading; *The Odyssey 2026 EXTRAS* importBlocked `Sample` since 11-21) · 5731 movies, 3816 hasFile |
+| Radarr history · queue | 12154 lifetime, imports most days · 5731 movies, 3816 hasFile. 12-05: *The Odyssey 2026 EXTRAS* blocklisted (kept seeding), SDR x264 film grabbed instead |
 | Sonarr history · queue | 4801 lifetime, last import 2026-12-03 (Twin Peaks S03E16) · 0 queued |
 | Prowlarr backed-off indexers | 1 (EZTV, transient). Busiest: PTP-Freeleech 71 q, Nyaa 51, Torrent9 50 (1.1 s, 12 rss fails), TPB 47 — PTP/Nyaa/TPB 0 fail, < 0.25 s; MyAnonamouse 2.6 s avg |
 | Jellyfin | **12.4.0**. `/Items/Counts`: **Movies 3816** (= Radarr hasFile) · Episodes 4117 · Series 160 |
 | Jellyfin errors (3 d) | 0 watcher · ~260 OMDb episode-metadata · ~96 `Invalid token` · 24 SubtitleResolver · 19 metadata saver · NFO image-location noise |
 | JS Injector | 6 entries enabled: the 4 in §8 + `JE tweaks` + `Home watchdog (temp)` (diagnostic, memory `jellyfin-enhanced-plugin`) |
-| tracearr weekly `pct_tc` | **REGRESSED**: 7.5 (11-02) → **70.2 → 50.6 → 58.3 → 68.8** (11-09 → 11-30). Michael/Jellium Desktop 80/135 (1080p/720p/480p), FrancoisW/Jellyfin Web 40 × *Dune* 720p, Michael/Streamyfin 17/26 at 480p. Last transcode 12-03 16:30. Cause not yet diagnosed |
+| tracearr transcoding | expected, not a finding (§8). Per-user 30 d vs prior 30 d: Michael 13 → 49 % (only `RISE`), FrancoisW 80 % (new), pouloupoupoupe 73 % (new), SalonVero 4 → 29 %, Polux 0 % |
 | tracearr 30 d | no ≥3-day zero run; 0–27 plays/day, 1–3 users · chunks 15 · 0 backfill rows |
 | tracearr audit | genuine losses: 2 since 11-01 (11-07 pkurzin, 11-12 Slow Horses on Chrome — both absent from tracearr) |
 | tubesync | 17 sources, 0 `ready`, 0 `needs_meta`, 2–8 downloads/day, no zero days · guard queues all 0, auth ok, **cookie-less (0 cookies)** · `theinfographicsshow` paused on purpose. New since the 11-27 image: ~6/day `Metadata.NotUpdated` → `failure budget exhausted` in upstream `save_db_batch` (logger name says `ts_overrides`, but the code is upstream) — benign so far |
