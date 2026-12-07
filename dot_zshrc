@@ -115,6 +115,9 @@ alias vim=nvim
 alias c="docker compose"
 alias n=nvim
 alias avante='nvim -c "lua vim.defer_fn(function()require(\"avante.api\").zen_mode()end, 100)"'
+# Paris Jellyfin relay for watching from far away (see ~/.local/bin/jp-relay)
+alias relay-on="jp-relay on"
+alias relay-off="jp-relay off"
 
 # brew wrappers — install/uninstall and keep Brewfile in sync automatically
 function _brew_sync() {

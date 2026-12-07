@@ -1,0 +1,78 @@
+#!/bin/zsh
+# jp-relay — start/stop the Paris Jellyfin relay (jp-jellyfin.gobadiah.com).
+#
+# Why it exists: from far away (Japan, ~300 ms RTT) a single TCP flow from the
+# NAS collapses to ~0.6 Mbit/s (kernel 4.4, CUBIC, no BBR). This EC2 box in
+# eu-west-3 splits the connection: NAS→Paris is short, Paris→you is sent with
+# BBR. Measured 2026-12-07: 0.6 → ~6 Mbit/s per flow, bursts of 30+.
+#
+# The instance has no Elastic IP, so every start gets a NEW public IP. "on"
+# therefore re-points both DNS views of the name:
+#   - Route 53 (public)            — what off-tailnet resolvers see
+#   - NAS CoreDNS split zone       — what tailnet devices see (it is
+#     authoritative for all of gobadiah.com, so Route 53 alone is not enough)
+# Both use TTL 60 so clients follow a new IP within a minute.
+#
+# Usage: jp-relay on | off | status
+set -euo pipefail
+
+export AWS_REGION=eu-west-3
+IID=i-0f8c13ff5ac1b95f3
+ZONE_ID=Z0478304PFN5R70SJ117
+NAME=jp-jellyfin.gobadiah.com
+ZONEFILE=/volume2/docker-ssd/coredns/db.gobadiah.com
+
+state() { aws ec2 describe-instances --instance-ids $IID \
+  --query 'Reservations[0].Instances[0].[State.Name,PublicIpAddress]' --output text; }
+
+health() {  # $1 = IP; checks Caddy → NAS end to end
+  curl -s -m 10 -o /dev/null -w '%{http_code}' --resolve "$NAME:443:$1" \
+    "https://$NAME/System/Info/Public" || true
+}
+
+point_dns() {  # $1 = IP
+  local ip=$1
+  aws route53 change-resource-record-sets --hosted-zone-id $ZONE_ID --change-batch \
+    "{\"Changes\":[{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"$NAME\",\"Type\":\"A\",\"TTL\":60,\"ResourceRecords\":[{\"Value\":\"$ip\"}]}}]}" \
+    --query ChangeInfo.Status --output text >/dev/null
+  echo "  Route 53   → $ip"
+  # CoreDNS 'file' plugin reloads only when the SOA serial increases.
+  /usr/bin/ssh synology "set -e; f=$ZONEFILE
+    grep -q '^jp-jellyfin ' \$f || { echo 'jp-jellyfin record missing in '\$f >&2; exit 1; }
+    if ! grep -q '^jp-jellyfin .* $ip\$' \$f || ! grep -q '^jp-jellyfin  *60 ' \$f; then
+      cp -p \$f \$f.bak.jp-relay
+      old=\$(sed -n 's/^ *\([0-9]\{10\}\) *; serial.*/\1/p' \$f)
+      new=\$(date +%Y%m%d)01; [ \$new -le \$old ] && new=\$((old+1))
+      sed -i -e \"s/^\( *\)\$old\( *; serial\)/\1\$new\2/\" \
+             -e 's/^jp-jellyfin .*/jp-jellyfin 60 IN  A   $ip/' \$f
+    fi"
+  echo "  NAS CoreDNS → $ip"
+}
+
+case ${1:-status} in
+  on)
+    read -r st ip <<<"$(state)"
+    if [[ $st != running ]]; then
+      echo "Starting relay ($st)…"
+      aws ec2 start-instances --instance-ids $IID >/dev/null
+      aws ec2 wait instance-running --instance-ids $IID
+      read -r st ip <<<"$(state)"
+    fi
+    echo "Relay running at $ip"
+    point_dns "$ip"
+    printf "Waiting for Caddy"
+    for _ in {1..30}; do
+      [[ $(health "$ip") == 200 ]] && { echo " ✓  https://$NAME is up"; exit 0; }
+      printf "."; sleep 3
+    done
+    echo; echo "Relay booted but https://$NAME is not answering yet — try 'jp-relay status' in a minute." >&2
+    exit 1 ;;
+  off)
+    aws ec2 stop-instances --instance-ids $IID --query 'StoppingInstances[0].CurrentState.Name' --output text
+    echo "Relay stopping. (Only the ~\$0.75/month disk is billed while stopped.)" ;;
+  status)
+    read -r st ip <<<"$(state)"
+    echo "Relay: $st${ip:+ at $ip}"
+    [[ $st == running && $ip != None ]] && echo "Health: $(health "$ip")" ;;
+  *) echo "usage: jp-relay on|off|status" >&2; exit 2 ;;
+esac
