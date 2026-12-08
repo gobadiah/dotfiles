@@ -1,78 +1,74 @@
 #!/bin/zsh
-# jp-relay — start/stop the Paris Jellyfin relay (jp-jellyfin.gobadiah.com).
+# jp-relay — start/stop the Paris Jellyfin relay (aliases: relay-on / relay-off).
 #
-# Why it exists: from far away (Japan, ~300 ms RTT) a single TCP flow from the
-# NAS collapses to ~0.6 Mbit/s (kernel 4.4, CUBIC, no BBR). This EC2 box in
-# eu-west-3 splits the connection: NAS→Paris is short, Paris→you is sent with
-# BBR. Measured 2026-12-07: 0.6 → ~6 Mbit/s per flow, bursts of 30+.
+# Why: from far away (Japan, ~300 ms RTT) one TCP flow from the NAS collapses to
+# ~0.6 Mbit/s (kernel 4.4, CUBIC, no BBR). The relay (EC2 eu-west-3, Caddy + BBR)
+# splits the connection: measured ~6 Mbit/s per flow, bursts 30+.
+# Docs: ~/scripts/docs/jp-relay.md   Infra: ~/scripts/infra/jp-relay (HCP Gobadiah/jp-relay)
 #
-# The instance has no Elastic IP, so every start gets a NEW public IP. "on"
-# therefore re-points both DNS views of the name:
-#   - Route 53 (public)            — what off-tailnet resolvers see
-#   - NAS CoreDNS split zone       — what tailnet devices see (it is
-#     authoritative for all of gobadiah.com, so Route 53 alone is not enough)
-# Both use TTL 60 so clients follow a new IP within a minute.
+# While it is on, the NAS's tailnet DNS points jellyfin.gobadiah.com at it, so
+# every client keeps using the same server address. Reachable only over the tailnet.
 #
-# Usage: jp-relay on | off | status
+#   jp-relay on      start (or extend) — runs until now+4h, auto-extends in 30-min
+#                    steps while you are streaming (up to +4h more), then drains
+#                    (DNS back to the NAS) and stops itself
+#   jp-relay off     DNS back to the NAS now, then stop the instance
+#   jp-relay status
 set -euo pipefail
 
 export AWS_REGION=eu-west-3
-IID=i-0f8c13ff5ac1b95f3
-ZONE_ID=Z0478304PFN5R70SJ117
-NAME=jp-jellyfin.gobadiah.com
-ZONEFILE=/volume2/docker-ssd/coredns/db.gobadiah.com
+HOURS=4
+NAME=jellyfin.gobadiah.com
+WATCH="sudo -n bash /volume2/docker-ssd/scripts/jp_relay_watch.sh"
 
-state() { aws ec2 describe-instances --instance-ids $IID \
-  --query 'Reservations[0].Instances[0].[State.Name,PublicIpAddress]' --output text; }
+iid() { aws ec2 describe-instances \
+  --filters Name=tag:Name,Values=jp-relay Name=instance-state-name,Values=pending,running,stopping,stopped \
+  --query 'Reservations[0].Instances[0].InstanceId' --output text; }
+istate() { aws ec2 describe-instances --instance-ids $1 --query 'Reservations[0].Instances[0].State.Name' --output text; }
+stop_at() { aws ec2 describe-instances --instance-ids $1 \
+  --query "Reservations[0].Instances[0].Tags[?Key=='StopAt'].Value | [0]" --output text; }
+ts_ip() { tailscale status --json 2>/dev/null | python3 -c '
+import json, sys
+for p in (json.load(sys.stdin).get("Peer") or {}).values():
+    if p.get("HostName") == "jp-relay" and p.get("TailscaleIPs"):
+        print(p["TailscaleIPs"][0]); break'; }
+health() { curl -s -m 6 -o /dev/null -w '%{http_code}' --resolve "$NAME:443:$1" "https://$NAME/__relay/health" || true; }
+hhmm() { date -r $1 '+%H:%M (%a)'; }
 
-health() {  # $1 = IP; checks Caddy → NAS end to end
-  curl -s -m 10 -o /dev/null -w '%{http_code}' --resolve "$NAME:443:$1" \
-    "https://$NAME/System/Info/Public" || true
-}
-
-point_dns() {  # $1 = IP
-  local ip=$1
-  aws route53 change-resource-record-sets --hosted-zone-id $ZONE_ID --change-batch \
-    "{\"Changes\":[{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"$NAME\",\"Type\":\"A\",\"TTL\":60,\"ResourceRecords\":[{\"Value\":\"$ip\"}]}}]}" \
-    --query ChangeInfo.Status --output text >/dev/null
-  echo "  Route 53   → $ip"
-  # CoreDNS 'file' plugin reloads only when the SOA serial increases.
-  /usr/bin/ssh synology "set -e; f=$ZONEFILE
-    grep -q '^jp-jellyfin ' \$f || { echo 'jp-jellyfin record missing in '\$f >&2; exit 1; }
-    if ! grep -q '^jp-jellyfin .* $ip\$' \$f || ! grep -q '^jp-jellyfin  *60 ' \$f; then
-      cp -p \$f \$f.bak.jp-relay
-      old=\$(sed -n 's/^ *\([0-9]\{10\}\) *; serial.*/\1/p' \$f)
-      new=\$(date +%Y%m%d)01; [ \$new -le \$old ] && new=\$((old+1))
-      sed -i -e \"s/^\( *\)\$old\( *; serial\)/\1\$new\2/\" \
-             -e 's/^jp-jellyfin .*/jp-jellyfin 60 IN  A   $ip/' \$f
-    fi"
-  echo "  NAS CoreDNS → $ip"
-}
+I=$(iid); [[ $I == None || -z $I ]] && { echo "no jp-relay instance found (terraform apply in ~/scripts/infra/jp-relay)" >&2; exit 1; }
 
 case ${1:-status} in
   on)
-    read -r st ip <<<"$(state)"
+    until_ts=$(( $(date +%s) + HOURS*3600 ))
+    aws ec2 create-tags --resources $I --tags Key=StopAt,Value=$until_ts
+    st=$(istate $I)
+    if [[ $st == stopping ]]; then echo "Relay is stopping; waiting…"; aws ec2 wait instance-stopped --instance-ids $I; st=stopped; fi
     if [[ $st != running ]]; then
-      echo "Starting relay ($st)…"
-      aws ec2 start-instances --instance-ids $IID >/dev/null
-      aws ec2 wait instance-running --instance-ids $IID
-      read -r st ip <<<"$(state)"
+      echo "Starting relay…"; aws ec2 start-instances --instance-ids $I >/dev/null
+      aws ec2 wait instance-running --instance-ids $I
     fi
-    echo "Relay running at $ip"
-    point_dns "$ip"
-    printf "Waiting for Caddy"
-    for _ in {1..30}; do
-      [[ $(health "$ip") == 200 ]] && { echo " ✓  https://$NAME is up"; exit 0; }
-      printf "."; sleep 3
+    printf "Waiting for the relay on the tailnet"
+    ok=
+    for _ in {1..60}; do   # boot + tailscale + caddy, or cancelling a drain (≤1 min)
+      ip=$(ts_ip); [[ -n $ip && $(health $ip) == 200 ]] && { ok=1; break; }
+      printf "."; sleep 5
     done
-    echo; echo "Relay booted but https://$NAME is not answering yet — try 'jp-relay status' in a minute." >&2
-    exit 1 ;;
+    echo
+    [[ -n $ok ]] || { echo "Relay not healthy after 5 min — check: jp-relay status" >&2; exit 1; }
+    /usr/bin/ssh synology "$WATCH --on && $WATCH --status" | sed 's/^/  NAS: /'
+    echo "✓ Relay ON ($ip) until $(hhmm $until_ts); auto-extends while streaming. Clients switch within ~1 min." ;;
   off)
-    aws ec2 stop-instances --instance-ids $IID --query 'StoppingInstances[0].CurrentState.Name' --output text
-    echo "Relay stopping. (Only the ~\$0.75/month disk is billed while stopped.)" ;;
+    /usr/bin/ssh synology "$WATCH --off && $WATCH --status" | sed 's/^/  NAS: /'
+    if [[ $(istate $I) == running ]]; then
+      echo "Waiting 65 s for DNS caches (TTL 60) to move clients back to the NAS…"; sleep 65
+      aws ec2 stop-instances --instance-ids $I --query 'StoppingInstances[0].CurrentState.Name' --output text
+    fi
+    echo "✓ Relay OFF." ;;
   status)
-    read -r st ip <<<"$(state)"
-    echo "Relay: $st${ip:+ at $ip}"
-    [[ $st == running && $ip != None ]] && echo "Health: $(health "$ip")" ;;
+    st=$(istate $I); s=$(stop_at $I)
+    echo "Instance: $I $st"
+    [[ $st == running && $s == <-> ]] && echo "StopAt:   $(hhmm $s) (+ auto-extension while streaming)"
+    ip=$(ts_ip); [[ -n $ip ]] && echo "Tailnet:  $ip health=$(health $ip)"
+    /usr/bin/ssh synology "$WATCH --status" | sed 's/^/NAS:      /' ;;
   *) echo "usage: jp-relay on|off|status" >&2; exit 2 ;;
 esac
