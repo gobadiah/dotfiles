@@ -9,15 +9,15 @@
 # While it is on, the NAS's tailnet DNS points jellyfin.gobadiah.com at it, so
 # every client keeps using the same server address. Reachable only over the tailnet.
 #
-#   jp-relay on      start (or extend) — runs until now+4h, auto-extends in 30-min
-#                    steps while you are streaming (up to +4h more), then drains
-#                    (DNS back to the NAS) and stops itself
+#   jp-relay on      start (or extend) — runs until now+30min, then auto-extends in
+#                    30-min steps while you are streaming, up to 8 h after the last
+#                    relay-on; then drains (DNS back to the NAS) and stops itself
 #   jp-relay off     DNS back to the NAS now, then stop the instance
 #   jp-relay status
 set -euo pipefail
 
 export AWS_REGION=eu-west-3
-HOURS=4
+MINUTES=30   # first check; the relay's lifecycle script caps extensions at +7.5h (8 h total)
 NAME=jellyfin.gobadiah.com
 WATCH="sudo -n bash /volume2/docker-ssd/scripts/jp_relay_watch.sh"
 
@@ -39,7 +39,7 @@ I=$(iid); [[ $I == None || -z $I ]] && { echo "no jp-relay instance found (terra
 
 case ${1:-status} in
   on)
-    until_ts=$(( $(date +%s) + HOURS*3600 ))
+    until_ts=$(( $(date +%s) + MINUTES*60 ))
     aws ec2 create-tags --resources $I --tags Key=StopAt,Value=$until_ts
     st=$(istate $I)
     if [[ $st == stopping ]]; then echo "Relay is stopping; waiting…"; aws ec2 wait instance-stopped --instance-ids $I; st=stopped; fi
@@ -56,7 +56,7 @@ case ${1:-status} in
     echo
     [[ -n $ok ]] || { echo "Relay not healthy after 5 min — check: jp-relay status" >&2; exit 1; }
     /usr/bin/ssh synology "$WATCH --on && $WATCH --status" | sed 's/^/  NAS: /'
-    echo "✓ Relay ON ($ip) until $(hhmm $until_ts); auto-extends while streaming. Clients switch within ~1 min." ;;
+    echo "✓ Relay ON ($ip) until $(hhmm $until_ts), auto-extends while streaming (max 8 h). Clients switch within ~1 min." ;;
   off)
     /usr/bin/ssh synology "$WATCH --off && $WATCH --status" | sed 's/^/  NAS: /'
     if [[ $(istate $I) == running ]]; then
