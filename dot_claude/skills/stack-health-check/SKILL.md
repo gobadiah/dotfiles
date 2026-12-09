@@ -51,11 +51,11 @@ SSH alias `synology` (user `michael`, passwordless sudo). Two hard-won invariant
   `/usr/local/bin`, so the NAS scripts that call `docker` bare keep working. When auditing, do
   not "fix" those; they are only broken if you run them over ssh yourself.
 
-Secrets live in `/volume2/docker-ssd/.env` (root:root but **world-readable**, so no sudo needed
-to source it):
+Secrets live in `/volume2/docker-ssd/.env`, **root-only (600) since 2026-12-09**, so read it
+through sudo (plain `. /volume2/docker-ssd/.env` now fails with "Permission denied"):
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a; <command using $RADARR_API_KEY etc>'
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a; <command using $RADARR_API_KEY etc>'
 ```
 
 Keys you will need: `JELLYFIN_API_KEY`, `RADARR_API_KEY`, `SONARR_API_KEY`, `PROWLARR_API_KEY`,
@@ -284,7 +284,7 @@ the "allowed input port" matches Deluge's `listen_ports` in the next check.
 Then Deluge, via the **web JSON-RPC** (`http://localhost:8112/json`) — not the daemon:
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a; python3 -' <<'PY'
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a; python3 -' <<'PY'
 import os, json, collections, requests
 s = requests.Session(); U = "http://localhost:8112/json"
 def rpc(m, p):
@@ -384,7 +384,7 @@ Also worth a glance: `logs/ptp_dead_torrents.log` — the trumped/deleted-torren
 ## 5. autobrr → Radarr freeleech pipeline
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a;
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a;
 curl -s -H "X-API-Token: $AUTOBRR_API_KEY" "http://localhost:7474/api/filters" \
  | python3 -c "import sys,json;[print(f[\"id\"], \"enabled=\"+str(f[\"enabled\"]), f[\"name\"]) for f in json.load(sys.stdin)]"'
 ```
@@ -404,7 +404,7 @@ Film intake is Radarr import lists, visible in §6.
 Lifetime push outcomes:
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a;
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a;
 curl -s -H "X-API-Token: $AUTOBRR_API_KEY" "http://localhost:7474/api/release/stats"; echo'
 ```
 
@@ -415,7 +415,7 @@ the number, don't react to its size.
 **The two error paths mean very different things**, so break the count down before judging it:
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a;
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a;
 curl -s -m 30 -H "X-API-Token: $AUTOBRR_API_KEY" "http://localhost:7474/api/release?limit=500&push_status=PUSH_ERROR" | python3 -c "
 import sys, json, collections
 d = json.load(sys.stdin)[\"data\"]
@@ -457,7 +457,7 @@ port 58846 is `REACHABLE`.
 Then the actual throughput, day by day:
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a;
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a;
 curl -s -H "X-API-Token: $AUTOBRR_API_KEY" "http://localhost:7474/api/release?limit=1000" | python3 -c "
 import sys,json,collections,datetime
 d=json.load(sys.stdin)[\"data\"]
@@ -484,7 +484,7 @@ print(\"longest zero run:\", best, \"days\")
 **PASS**: releases on most days, and — critically — the IRC feed alive right now:
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a;
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a;
 curl -s -H "X-API-Token: $AUTOBRR_API_KEY" "http://localhost:7474/api/irc" | python3 -c "
 import sys,json
 d=json.load(sys.stdin)
@@ -534,7 +534,7 @@ IRC feed, and the filter is starved.
 Second cross-check for a long zero run — did Radarr keep grabbing anyway?
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a;
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a;
 curl -s -H "X-Api-Key: $RADARR_API_KEY" "http://localhost:7878/api/v3/history?page=1&pageSize=500&sortKey=date&sortDirection=descending&eventType=1" | python3 -c "
 import sys,json,collections
 c=collections.Counter(r[\"date\"][:10] for r in json.load(sys.stdin)[\"records\"])
@@ -563,7 +563,7 @@ the report only if §4 shows the ratio falling.
 Health first — these endpoints return `[]` when clean:
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a;
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a;
 LIDARR_API_KEY=$(sudo -n sed -n "s:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p" /volume2/docker-ssd/lidarr/config.xml)
 for x in "radarr:7878:v3:$RADARR_API_KEY" "sonarr:8989:v3:$SONARR_API_KEY" "lidarr:8686:v1:$LIDARR_API_KEY" "prowlarr:9696:v1:$PROWLARR_API_KEY"; do
   n=${x%%:*}; rest=${x#*:}; p=${rest%%:*}; rest=${rest#*:}; v=${rest%%:*}; k=${rest#*:}
@@ -577,7 +577,7 @@ reads it from its `config.xml`.
 Then activity and queues:
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a;
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a;
 for x in "radarr:7878:$RADARR_API_KEY" "sonarr:8989:$SONARR_API_KEY"; do
   n=${x%%:*}; p=$(echo $x|cut -d: -f2); k=$(echo $x|cut -d: -f3)
   echo "=== $n history ==="
@@ -628,7 +628,7 @@ with Trakt* → Save. Verify without waiting for the next sync — the field `ex
 out, and `POST /api/v3/importlist/test` with the list's own JSON returns `{}` HTTP 200:
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a; K=$RADARR_API_KEY
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a; K=$RADARR_API_KEY
 for id in 17 18; do J=$(curl -s -H "X-Api-Key: $K" http://localhost:7878/api/v3/importlist/$id)
   echo "$J" | python3 -c "import sys,json;d=json.load(sys.stdin);print(d[\"name\"],[f[\"value\"] for f in d[\"fields\"] if f[\"name\"]==\"expires\"])"
   curl -s -w " HTTP%{http_code}\n" -H "X-Api-Key: $K" -H "Content-Type: application/json" -X POST http://localhost:7878/api/v3/importlist/test --data "$J"
@@ -640,7 +640,7 @@ date in the past at audit time means renewal is failing again.
 Prowlarr indexers:
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a;
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a;
 echo "--- failing indexers ---"
 curl -s -H "X-Api-Key: $PROWLARR_API_KEY" "http://localhost:9696/api/v1/indexerstatus"; echo
 echo "--- 30d stats ---"
@@ -671,7 +671,7 @@ gated indexers route through `flaresolverr`; if several fail at once, check that
 > `-H "Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\""`.
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a; A="Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\""
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a; A="Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\""
 echo "--- counts ---"; curl -s -H "$A" "http://localhost:8096/Items/Counts"; echo
 for lib in "Movies:f137a2dd21bbc1b99aa5c0f6bf02a805" "Shows:a656b907eb3a73532e40e44b968d0225" "Youtube:e59b37148e0ff06f0d35b0c3c714e75c"; do
 n=${lib%%:*}; id=${lib##*:}; echo "=== $n ==="
@@ -994,7 +994,7 @@ and 4 GB of swap. Check §2 host load together with this.
 Providers and backlog:
 
 ```bash
-/usr/bin/ssh synology 'set -a; . /volume2/docker-ssd/.env; set +a;
+/usr/bin/ssh synology 'set -a; eval "$(sudo -n cat /volume2/docker-ssd/.env)"; set +a;
 echo "--- providers ---"; curl -s -H "X-API-KEY: $BAZARR_API_KEY" http://localhost:6767/api/providers; echo
 echo "--- wanted movies ---"; curl -s -H "X-API-KEY: $BAZARR_API_KEY" "http://localhost:6767/api/movies/wanted?length=1" | python3 -c "import sys,json;print(json.load(sys.stdin).get(\"total\"))"
 echo "--- wanted episodes ---"; curl -s -H "X-API-KEY: $BAZARR_API_KEY" "http://localhost:6767/api/episodes/wanted?length=1" | python3 -c "import sys,json;print(json.load(sys.stdin).get(\"total\"))"

@@ -28,7 +28,7 @@ dead seeding copy is dropped.
 
 - SSH alias `synology` (user michael, passwordless sudo). Deluge is reachable only from the Synology
   itself at `http://localhost:8112/json` (it runs inside gluetun's netns).
-- Secrets in `/volume2/docker-ssd/.env` (root-owned, world-readable): `PTP_COOKIE` (logged-in session
+- Secrets in `/volume2/docker-ssd/.env` (root-only, mode 600 since 2026-12-09 — run the script with `sudo -n env …`): `PTP_COOKIE` (logged-in session
   cookie — the ApiUser/ApiKey API cannot read the inbox), `DELUGE_PASSWORD`.
 - Script is deployed at `/volume2/docker-ssd/scripts/ptp_dead_torrents.py` and versioned in the
   `~/scripts` repo as `ptp_dead_torrents.py`. python3 3.8, `requests` only (no bs4) — stdlib parsing.
@@ -95,10 +95,10 @@ Always dry-run first, show the user what matched, then run live.
 ssh synology 'sudo cp /dev/stdin /volume2/docker-ssd/scripts/ptp_dead_torrents.py && sudo chmod 755 /volume2/docker-ssd/scripts/ptp_dead_torrents.py' < ~/scripts/ptp_dead_torrents.py
 
 # 2. Dry run — lists DEAD/REMOVE (present in Deluge) vs ALREADY-GONE:
-ssh synology 'ENV_FILE=/volume2/docker-ssd/.env DRY_RUN=true python3 /volume2/docker-ssd/scripts/ptp_dead_torrents.py'
+/usr/bin/ssh synology 'sudo -n env ENV_FILE=/volume2/docker-ssd/.env DRY_RUN=true python3 /volume2/docker-ssd/scripts/ptp_dead_torrents.py'
 
 # 3. Live — actually remove torrent + data (only after reviewing the dry run):
-ssh synology 'ENV_FILE=/volume2/docker-ssd/.env DRY_RUN=false python3 /volume2/docker-ssd/scripts/ptp_dead_torrents.py'
+/usr/bin/ssh synology 'sudo -n env ENV_FILE=/volume2/docker-ssd/.env DRY_RUN=false python3 /volume2/docker-ssd/scripts/ptp_dead_torrents.py'
 ```
 
 Optional env: `INBOX_PAGES` (default 1 — page 1 covers months; raise only if very behind),
