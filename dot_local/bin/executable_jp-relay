@@ -14,6 +14,9 @@
 #                    relay-on; then drains (DNS back to the NAS) and stops itself
 #   jp-relay off     DNS back to the NAS now, then stop the instance
 #   jp-relay status
+#   jp-relay cost    last month + month-to-date, by usage type, from Cost Explorer
+#                    (resources tagged Project=jp-relay; cost data lags ~24 h;
+#                    each call is one $0.01 Cost Explorer request)
 set -euo pipefail
 
 export AWS_REGION=eu-west-3
@@ -70,5 +73,24 @@ case ${1:-status} in
     [[ $st == running && $s == <-> ]] && echo "StopAt:   $(hhmm $s) (+ auto-extension while streaming)"
     ip=$(ts_ip); [[ -n $ip ]] && echo "Tailnet:  $ip health=$(health $ip)"
     /usr/bin/ssh synology "$WATCH --status" | sed 's/^/NAS:      /' ;;
-  *) echo "usage: jp-relay on|off|status" >&2; exit 2 ;;
+  cost)
+    # Project=jp-relay is a cost allocation tag (activated 2026-12-09): it covers the
+    # instance (compute + data transfer out), its EBS volume and the Elastic IP's
+    # public-IPv4 charge. Route 53 is not included (shared gobadiah.com zone).
+    from=$(date -u -v1d -v-1m +%Y-%m-01); to=$(date -u -v+1d +%Y-%m-%d)
+    aws ce get-cost-and-usage --region us-east-1 --time-period Start=$from,End=$to \
+      --granularity MONTHLY --metrics UnblendedCost \
+      --filter '{"Tags":{"Key":"Project","Values":["jp-relay"]}}' \
+      --group-by Type=DIMENSION,Key=USAGE_TYPE --output json |
+    python3 -c '
+import json, sys
+for r in json.load(sys.stdin)["ResultsByTime"]:
+    rows = sorted(((float(g["Metrics"]["UnblendedCost"]["Amount"]), g["Keys"][0]) for g in r["Groups"]), reverse=True)
+    rows = [x for x in rows if x[0] >= 0.005]
+    label = r["TimePeriod"]["Start"][:7] + ("" if r["Estimated"] is False else "  (month to date, estimated)")
+    print("%s   total $%.2f" % (label, sum(a for a, _ in rows)))
+    for a, u in rows: print("   $%6.2f  %s" % (a, u))
+    if not rows: print("   (nothing yet — tagged cost data lags ~24 h)")
+' ;;
+  *) echo "usage: jp-relay on|off|status|cost" >&2; exit 2 ;;
 esac
