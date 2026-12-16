@@ -62,11 +62,24 @@ case ${1:-status} in
     echo
     [[ -n $ok ]] || { echo "Relay not healthy after 5 min — check: jp-relay status" >&2; exit 1; }
     nas on | sed 's/^/  NAS: /'
-    echo "✓ Relay ON ($ip) until $(hhmm $until_ts), auto-extends while streaming (max 8 h). Clients switch within ~1 min." ;;
+    # Wait until THIS Mac resolves jellyfin to the relay (CoreDNS re-reads relay.hosts
+    # every 5 s, record TTL 10 s), so "✓" means Jellium can be opened now.
+    printf "Waiting for this Mac's DNS"
+    dns_ok=
+    for _ in {1..20}; do
+      [[ $(dscacheutil -q host -a name "$NAME" | awk '/^ip_address:/{print $2; exit}') == "$ip" ]] && { dns_ok=1; break; }
+      printf "."; sleep 2
+    done
+    echo
+    if [[ -n $dns_ok ]]; then
+      echo "✓ Relay ON and DNS switched: open Jellium now. Until $(hhmm $until_ts), auto-extends while streaming (max 8 h)."
+    else
+      echo "Relay ON, but this Mac does not resolve $NAME to $ip after 40 s (check: jp-relay status)" >&2; exit 1
+    fi ;;
   off)
     nas off | sed 's/^/  NAS: /'
     if [[ $(istate $I) == running ]]; then
-      echo "Waiting 65 s for DNS caches (TTL 60) to move clients back to the NAS…"; sleep 65
+      echo "Waiting 15 s for DNS caches (TTL 10) to move clients back to the NAS…"; sleep 15
       aws ec2 stop-instances --instance-ids $I --query 'StoppingInstances[0].CurrentState.Name' --output text
     fi
     echo "✓ Relay OFF." ;;
