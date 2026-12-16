@@ -22,7 +22,10 @@ set -euo pipefail
 export AWS_REGION=eu-west-3
 MINUTES=30   # first check; the relay's lifecycle script caps extensions at +7.5h (8 h total)
 NAME=jellyfin.gobadiah.com
-WATCH="sudo -n bash /volume2/docker-ssd/scripts/jp_relay_watch.sh"
+# NAS DNS switch over a dedicated forced-command key (~/.ssh/config Host synology-relay):
+# the command is on | off | status, and the NAS runs jp_relay_watch.sh --<it> then --status.
+# Not the 1Password-agent key: from SwiftBar its approval prompt stays hidden and times out.
+nas() { /usr/bin/ssh -o BatchMode=yes -o ConnectTimeout=15 synology-relay "$1"; }
 
 iid() { aws ec2 describe-instances \
   --filters Name=tag:Name,Values=jp-relay Name=instance-state-name,Values=pending,running,stopping,stopped \
@@ -58,10 +61,10 @@ case ${1:-status} in
     done
     echo
     [[ -n $ok ]] || { echo "Relay not healthy after 5 min — check: jp-relay status" >&2; exit 1; }
-    /usr/bin/ssh synology "$WATCH --on && $WATCH --status" | sed 's/^/  NAS: /'
+    nas on | sed 's/^/  NAS: /'
     echo "✓ Relay ON ($ip) until $(hhmm $until_ts), auto-extends while streaming (max 8 h). Clients switch within ~1 min." ;;
   off)
-    /usr/bin/ssh synology "$WATCH --off && $WATCH --status" | sed 's/^/  NAS: /'
+    nas off | sed 's/^/  NAS: /'
     if [[ $(istate $I) == running ]]; then
       echo "Waiting 65 s for DNS caches (TTL 60) to move clients back to the NAS…"; sleep 65
       aws ec2 stop-instances --instance-ids $I --query 'StoppingInstances[0].CurrentState.Name' --output text
@@ -72,7 +75,7 @@ case ${1:-status} in
     echo "Instance: $I $st"
     [[ $st == running && $s == <-> ]] && echo "StopAt:   $(hhmm $s) (+ auto-extension while streaming)"
     ip=$(ts_ip); [[ -n $ip ]] && echo "Tailnet:  $ip health=$(health $ip)"
-    /usr/bin/ssh synology "$WATCH --status" | sed 's/^/NAS:      /' ;;
+    nas status | sed 's/^/NAS:      /' ;;
   cost)
     # Project=jp-relay is a cost allocation tag (activated 2026-12-09): it covers the
     # instance (compute + data transfer out), its EBS volume and the Elastic IP's

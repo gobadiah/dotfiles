@@ -8,6 +8,20 @@ Host synology
     WarnWeakCrypto no
     IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 
+Host synology-relay
+    # Dedicated jp-relay DNS-switch key (2026-12-16). The NAS authorized_keys line
+    # forces jp_relay_watch.sh --on|--off|--status (nothing else) and from="127.0.0.1"
+    # (userspace tailscaled). Bypasses the 1Password agent on purpose: relay-on from
+    # SwiftBar got only a background 1Password prompt, which timed out, so DNS never
+    # switched. Must stay ABOVE `Host *` (first match wins).
+    hostname synology.tail833f84.ts.net
+    port 244
+    User michael
+    IdentityFile ~/.ssh/jp_relay_nas
+    IdentitiesOnly yes
+    IdentityAgent none
+    WarnWeakCrypto no
+
 Host synology-borg
     # Dedicated borg-only key (2026-11-30). The NAS authorized_keys line forces
     # `borg serve --restrict-to-repository /volume1/borg-backups/macbook` and

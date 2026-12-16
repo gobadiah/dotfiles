@@ -22,7 +22,13 @@
         "Alpha Component" : 1,
         "Green Component" : 0.70196078431372544
       },
-      "Guid" : "7A1F0C10-0003-4B00-9E00-A1C0DE000003",
+      "Ansi 1 Color" : {
+        "Red Component" : 1,
+        "Color Space" : "sRGB",
+        "Blue Component" : 0.34509803921568627,
+        "Alpha Component" : 1,
+        "Green Component" : 0.32941176470588235
+      },
       "Cursor Text Color" : {
         "Red Component" : 1,
         "Color Space" : "sRGB",
@@ -58,7 +64,6 @@
         "Alpha Component" : 1,
         "Green Component" : 0.9137254901960784
       },
-      "Use Tab Color" : false,
       "Bold Color" : {
         "Red Component" : 0.71372549019607845,
         "Color Space" : "sRGB",
@@ -167,19 +172,13 @@
         "Alpha Component" : 1,
         "Green Component" : 0.8666666666666667
       },
+      "Guid" : "7A1F0C10-0003-4B00-9E00-A1C0DE000003",
       "Foreground Color" : {
         "Red Component" : 0.79607843137254897,
         "Color Space" : "sRGB",
         "Blue Component" : 0.90588235294117647,
         "Alpha Component" : 1,
         "Green Component" : 0.88235294117647056
-      },
-      "Ansi 1 Color" : {
-        "Red Component" : 1,
-        "Color Space" : "sRGB",
-        "Blue Component" : 0.34509803921568627,
-        "Alpha Component" : 1,
-        "Green Component" : 0.32941176470588235
       }
     },
     {
