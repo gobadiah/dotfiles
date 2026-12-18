@@ -36,5 +36,17 @@ Host synology-borg
     IdentityAgent none
     WarnWeakCrypto no
 
+Host github-synology-scripts
+    # Deploy key for gobadiah/synology-scripts only (2026-12-19), used as that clone's
+    # remote (git@github-synology-scripts:gobadiah/synology-scripts.git). Bypasses the
+    # 1Password agent on purpose: the memory-sync SessionStart/End hook fetched over
+    # the agent and so asked to unlock 1Password at every Claude Code start. The key
+    # can reach this one repo and nothing else. Must stay ABOVE `Host *`.
+    hostname github.com
+    User git
+    IdentityFile ~/.ssh/synology_scripts_deploy
+    IdentitiesOnly yes
+    IdentityAgent none
+
 Host *
   IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
