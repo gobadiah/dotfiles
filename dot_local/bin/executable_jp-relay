@@ -11,8 +11,8 @@
 #
 #   jp-relay on      start (or extend) — runs until now+30min, then auto-extends in
 #                    30-min steps while you are streaming, up to 8 h after the last
-#                    relay-on; then drains (DNS back to the NAS) and stops itself
-#   jp-relay off     DNS back to the NAS now, then stop the instance
+#                    relay-on; then drains (DNS back to jf-edge, or the NAS) and stops itself
+#   jp-relay off     DNS back to jf-edge (or the NAS) now, then stop the instance
 #   jp-relay status
 #   jp-relay cost    last month + month-to-date, by usage type, from Cost Explorer
 #                    (resources tagged Project=jp-relay; cost data lags ~24 h;
@@ -79,7 +79,7 @@ case ${1:-status} in
   off)
     nas off | sed 's/^/  NAS: /'
     if [[ $(istate $I) == running ]]; then
-      echo "Waiting 15 s for DNS caches (TTL 10) to move clients back to the NAS…"; sleep 15
+      echo "Waiting 15 s for DNS caches (TTL 10) to move clients back to jf-edge…"; sleep 15
       aws ec2 stop-instances --instance-ids $I --query 'StoppingInstances[0].CurrentState.Name' --output text
     fi
     echo "✓ Relay OFF." ;;
