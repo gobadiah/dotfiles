@@ -4,10 +4,10 @@ tap "hashicorp/tap"
 tap "mongodb/brew"
 # Simple, modern, secure file encryption
 brew "age"
-# Cryptography and SSL/TLS Toolkit
-brew "openssl@3"
 # Code searching, linting, rewriting
 brew "ast-grep"
+# Cryptography and SSL/TLS Toolkit
+brew "openssl@3", link: true
 # Library for command-line editing
 brew "readline"
 # Interpreted, interactive, object-oriented programming language
@@ -78,6 +78,8 @@ brew "pango"
 brew "ghostscript"
 # Distributed revision control system
 brew "git"
+# Git extension for versioning large files
+brew "git-lfs"
 # Open source programming language to build simple/reliable/efficient software
 brew "go"
 # Generate introspection data for GObject libraries
@@ -165,13 +167,13 @@ brew "poppler"
 # Object-relational database system
 brew "postgresql@16"
 # Object-relational database system
-brew "postgresql@17", restart_service: :changed, link: true
+brew "postgresql@17", link: true
 # Interpreted, interactive, object-oriented programming language
 brew "python@3.11"
 # Cross-platform application and UI framework
 brew "qt"
 # Messaging and streaming broker
-brew "rabbitmq", restart_service: :changed
+brew "rabbitmq"
 # Install various Ruby versions and implementations
 brew "ruby-build"
 # Ruby version manager
@@ -214,6 +216,8 @@ brew "victoriametrics"
 brew "wakeonlan"
 # Internet file retriever
 brew "wget"
+# Port of OpenAI's Whisper model in C/C++
+brew "whisper.cpp"
 # UNIX shell (command interpreter)
 brew "zsh"
 # Command-line interface for 1Password
@@ -224,6 +228,7 @@ cask "android-studio"
 cask "appcleaner"
 # Compact TeX distribution as alternative to the full TeX Live / MacTeX
 cask "basictex"
+cask "chefdk"
 # App to build and share containerised applications and microservices
 cask "docker-desktop"
 # Web browser
@@ -234,6 +239,8 @@ cask "gcloud-cli"
 cask "ghostty"
 # Desktop client for GitHub repositories
 cask "github"
+# 2D and 3D game engine
+cask "godot"
 # Client for the Google Drive storage service
 cask "google-drive"
 # Tools to protect your files
@@ -298,7 +305,6 @@ go "github.com/josharian/impl"
 go "github.com/fatih/motion"
 go "github.com/mgechev/revive"
 cargo "ripgrep"
-uv "-"
 uv "borgmatic[browse]"
 uv "osxphotos"
 krew "rabbitmq"
