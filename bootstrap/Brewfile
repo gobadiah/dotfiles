@@ -287,6 +287,8 @@ cask "vorta"
 cask "wezterm"
 # Native desktop client for WhatsApp
 cask "whatsapp"
+# Connect to Windows
+cask "windows-app"
 go "github.com/rhysd/actionlint/cmd/actionlint"
 go "github.com/klauspost/asmfmt/cmd/asmfmt"
 go "github.com/gobadiah/trading/trading-operator/cmd"
