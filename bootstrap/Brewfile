@@ -7,7 +7,7 @@ brew "age"
 # Code searching, linting, rewriting
 brew "ast-grep"
 # Cryptography and SSL/TLS Toolkit
-brew "openssl@3", link: true
+brew "openssl@3"
 # Library for command-line editing
 brew "readline"
 # Interpreted, interactive, object-oriented programming language
@@ -62,6 +62,10 @@ brew "ffmpeg"
 brew "findent"
 # User-friendly command-line shell for UNIX-like operating systems
 brew "fish"
+# OpenType text shaping engine
+brew "harfbuzz"
+# X11 implementation of the Remote Desktop Protocol (RDP)
+brew "freerdp"
 # Command-line fuzzy finder written in Go
 brew "fzf"
 # GNU awk utility
@@ -70,8 +74,6 @@ brew "gawk"
 brew "gdk-pixbuf"
 # GitHub command-line tool
 brew "gh"
-# OpenType text shaping engine
-brew "harfbuzz"
 # Framework for layout and rendering of i18n text
 brew "pango"
 # Interpreter for PostScript and PDF
@@ -192,6 +194,8 @@ brew "rsync"
 brew "ruby-install"
 # Safe, concurrent, practical language
 brew "rust"
+# Command-line Interface for Scaleway
+brew "scw"
 # Count lines of code in many languages
 brew "sloccount"
 # SOund eXchange: universal sound sample translator
