@@ -249,6 +249,12 @@ exclude_patterns:
   - "**/coverage/*"
   - "**/vendor/*"
   - "**/pkg/mod"
+  # Unreal Engine: generated, rebuilt from source (2026-12-30: 49 GB of it stalled every run for 3 days).
+  # "Saved" is an ordinary word: any folder with that exact name is skipped, including git worktrees kept inside it.
+  - "**/DerivedDataCache"
+  - "**/Intermediate/*"
+  - "**/Binaries/*"
+  - "**/Saved/*"
   - "**/.cache"
   - "**/.DS_Store"
   - "*.log"
